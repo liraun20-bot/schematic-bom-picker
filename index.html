@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>原理图交互器件表 · PCB Layout</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3441;
+    --gold:#d4a24c; --gold-dim:#8a6d34; --txt:#e6ebf2; --muted:#8b98a8;
+    --ok:#4ec9a0; --hot:#e8b563;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font-family:Arial,"Microsoft YaHei",sans-serif;font-size:13px;line-height:1.5}
+  header{padding:16px 24px 12px;border-bottom:1px solid var(--line);
+    background:linear-gradient(90deg,#121820,#0e1116)}
+  header h1{margin:0;font-size:18px;letter-spacing:.5px;font-weight:600}
+  header h1 span{color:var(--gold)}
+  header p{margin:5px 0 0;color:var(--muted);font-size:12px}
+  .wrap{max-width:1600px;margin:0 auto;padding:18px 22px 50px}
+
+  .import-row{display:flex;gap:14px;flex-wrap:wrap;align-items:stretch;margin-bottom:16px}
+  .drop{position:relative;border:1.5px dashed var(--line);border-radius:9px;
+    background:var(--panel);padding:13px 18px;min-width:260px;cursor:pointer;transition:.18s}
+  .drop:hover,.drop.over{border-color:var(--gold);background:#1a2018}
+  .drop .t{font-size:13px;font-weight:600}
+  .drop .s{color:var(--muted);font-size:11px;margin-top:3px}
+  .drop .file{color:var(--ok);font-size:11.5px;margin-top:5px;word-break:break-all}
+  .drop.done{border-style:solid;border-color:var(--gold-dim)}
+  .drop input{display:none}
+  .spacer{flex:1}
+  .ctrl{display:flex;flex-direction:column;justify-content:center;gap:8px}
+  .ctrl-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  button{font-family:inherit;font-size:12.5px;border:1px solid var(--gold-dim);
+    background:linear-gradient(180deg,#3a2f18,#2a2212);color:var(--gold);
+    padding:8px 16px;border-radius:6px;cursor:pointer;transition:.15s}
+  button:hover:not(:disabled){background:var(--gold);color:#1a1408}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button.ghost{border-color:var(--line);background:var(--panel2);color:var(--txt)}
+  .status{color:var(--muted);font-size:12px}
+  .status b{color:var(--ok)}
+  .zoom{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
+  .zoom input[type=range]{width:130px;accent-color:var(--gold)}
+
+  .layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(360px,1fr);gap:16px}
+  @media(max-width:1100px){.layout{grid-template-columns:1fr}}
+  .card{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+  .card .hd{padding:10px 14px;background:var(--panel2);border-bottom:1px solid var(--line);
+    font-size:12.5px;color:var(--gold);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px}
+  .card .hd .note{color:var(--muted);font-size:11px}
+
+  .stage-wrap{overflow:auto;max-height:80vh;padding:14px;background:#0b0e12}
+  .stage{position:relative;margin:0 auto;transform-origin:top center}
+  .stage canvas{display:block;width:100%;height:auto;border:1px solid #2a3441;background:#fff}
+  .hotspots{position:absolute;inset:0}
+  .hot{position:absolute;transform:translate(-50%,-50%);
+    background:rgba(232,181,99,.94);color:#1a1408;border:1px solid #7a5a1e;
+    font-size:9px;font-weight:700;line-height:1;padding:2px 4px;border-radius:3px;
+    cursor:pointer;white-space:nowrap;box-shadow:0 0 0 1px rgba(0,0,0,.4);
+    transition:transform .1s,background .1s;z-index:2}
+  .hot:hover{transform:translate(-50%,-50%) scale(1.4);background:var(--ok);
+    color:#081a12;border-color:var(--ok);z-index:5}
+  .hot.copied{background:var(--ok);color:#081a12;transform:translate(-50%,-50%) scale(1.6)}
+  .hot::after{content:attr(data-code);position:absolute;left:50%;bottom:110%;transform:translateX(-50%);
+    background:#0b0e12;color:var(--gold);font-size:9px;padding:2px 5px;border-radius:3px;
+    white-space:nowrap;opacity:0;pointer-events:none;transition:.12s;border:1px solid var(--gold-dim)}
+  .hot:hover::after{opacity:1}
+
+  .list-wrap{max-height:80vh;overflow:auto}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  thead th{background:#202834;color:var(--gold);font-weight:600;text-align:left;
+    padding:9px 10px;position:sticky;top:0;z-index:1;border-bottom:1px solid var(--line);white-space:nowrap}
+  tbody td{padding:7px 10px;border-bottom:1px solid #20262f;vertical-align:middle}
+  tbody tr:hover{background:#1a212b}
+  td.seq{color:var(--muted);width:34px;text-align:center}
+  td.ref{color:var(--muted);font-size:11.5px;white-space:nowrap}
+  .chip{display:inline-flex;align-items:center;background:#2a2416;border:1px solid var(--gold-dim);
+    color:var(--gold);padding:3px 8px;border-radius:5px;cursor:pointer;font-weight:600;user-select:none;transition:.12s}
+  .chip:hover{background:var(--gold);color:#1a1408}
+  .chip.copied{background:var(--ok);color:#081a12;border-color:var(--ok)}
+  .empty{padding:46px;text-align:center;color:var(--muted)}
+  footer{margin-top:16px;color:#5c6878;font-size:11px;text-align:center}
+  #toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(20px);
+    background:var(--ok);color:#081a12;padding:10px 22px;border-radius:6px;
+    font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:99}
+  #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<header>
+  <h1>原理图<span>交互器件表</span></h1>
+  <p>导入原理图 PDF 与物料清单 Excel：原理图嵌入程序，点击图上器件或清单编号即复制其商品编号。清单按原物料顺序显示。</p>
+</header>
+<div class="wrap">
+
+  <div class="import-row">
+    <label class="drop" id="dropPdf">
+      <div class="t">① 原理图 PDF</div>
+      <div class="s">点击选择或拖入 · 渲染为可点击的原理图</div>
+      <div class="file" id="pdfName"></div>
+      <input type="file" id="pdfInput" accept=".pdf">
+    </label>
+    <label class="drop" id="dropXlsx">
+      <div class="t">② 物料清单 Excel</div>
+      <div class="s">点击选择或拖入 · 需含「位号」「商品编号」列</div>
+      <div class="file" id="xlsxName"></div>
+      <input type="file" id="xlsxInput" accept=".xlsx,.xls">
+    </label>
+    <div class="spacer"></div>
+    <div class="ctrl">
+      <div class="ctrl-row">
+        <button id="runBtn" disabled>载入</button>
+        <button id="csvBtn" class="ghost" disabled>导出清单 CSV</button>
+      </div>
+      <div class="ctrl-row zoom">缩放 <input type="range" id="zoom" min="50" max="300" value="100"><span id="zoomVal">100%</span></div>
+      <div class="status" id="status">等待导入文件…</div>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div class="card">
+      <div class="hd"><span>原理图 · 点击器件复制商品编号</span>
+        <span class="note">悬停查看编号 · 黄色标签为可点击器件</span></div>
+      <div class="stage-wrap"><div id="stage">
+        <div class="empty">导入文件并点击「载入」</div>
+      </div></div>
+    </div>
+    <div class="card">
+      <div class="hd"><span>物料清单（原顺序）</span><span class="note">点击商品编号复制</span></div>
+      <div class="list-wrap" id="list"><div class="empty">等待载入</div></div>
+    </div>
+  </div>
+
+  <footer>文件仅在本地浏览器解析，不上传 · 只读处理，不修改源文件</footer>
+</div>
+<div id="toast">已复制</div>
+
+<script src="lib/pdf.min.js"></script>
+<script src="lib/xlsx.full.min.js"></script>
+<script src="core.js"></script>
+<script>
+(function(){
+  'use strict';
+  const isFile=location.protocol==='file:';
+  if(!isFile) pdfjsLib.GlobalWorkerOptions.workerSrc='lib/pdf.worker.min.js';
+  const $=s=>document.querySelector(s);
+  let pdfBytes=null,xlsxBuf=null,pdfDoc=null;
+  let bom=null,refMap={},positions={};
+
+  function bindDrop(dropSel,inputSel,onFile,nameSel){
+    const drop=$(dropSel),input=$(inputSel);
+    drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over')});
+    drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
+    drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');if(e.dataTransfer.files[0])onFile(e.dataTransfer.files[0])});
+    input.addEventListener('change',()=>{if(input.files[0])onFile(input.files[0])});
+    return n=>{drop.classList.add('done');$(nameSel).textContent='✓ '+n};
+  }
+  const setPdfDone=bindDrop('#dropPdf','#pdfInput',async f=>{pdfBytes=new Uint8Array(await f.arrayBuffer());setPdfDone(f.name);check()},'#pdfName');
+  const setXlsxDone=bindDrop('#dropXlsx','#xlsxInput',async f=>{xlsxBuf=await f.arrayBuffer();setXlsxDone(f.name);check()},'#xlsxName');
+  function check(){const ok=pdfBytes&&xlsxBuf;$('#runBtn').disabled=!ok;if(ok)$('#status').innerHTML='<b>就绪</b> · 点击载入';}
+
+  function readBom(buf){
+    const wb=XLSX.read(buf,{type:'array'});
+    const ws=wb.Sheets[wb.SheetNames[0]];
+    const aoa=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
+    const hr=aoa.findIndex(r=>Array.from(r).some(v=>String(v).trim()==='位号'));
+    if(hr<0) throw new Error('物料清单未找到「位号」列');
+    const hdr=aoa[hr].map(v=>String(v).trim());
+    const rows=aoa.slice(hr+1).filter(r=>r.some(v=>v!=='')).map(r=>{const o={};hdr.forEach((h,i)=>o[h]=r[i]);return o});
+    const refCol='位号';
+    const codeCol=hdr.find(h=>/商品编号|商品号|物料编码/.test(h))||'商品编号';
+    const map={};
+    rows.forEach(r=>{
+      const code=String(r[codeCol]==null?'':r[codeCol]).trim();
+      String(r[refCol]==null?'':r[refCol]).split(/[,，;；]+/).forEach(t=>{
+        t=t.trim().toUpperCase(); if(t) map[t]=code;
+      });
+    });
+    return {hdr,rows,refCol,codeCol,map};
+  }
+
+  async function load(){
+    $('#runBtn').disabled=true;$('#status').textContent='正在解析…';
+    try{
+      bom=readBom(xlsxBuf); refMap=bom.map;
+      pdfDoc=await pdfjsLib.getDocument({data:pdfBytes,useSystemFonts:true,disableWorker:true}).promise;
+      const refs=new Set(Object.keys(refMap)); positions={};
+      for(let p=1;p<=pdfDoc.numPages;p++){
+        const page=await pdfDoc.getPage(p);
+        const H=page.getViewport({scale:1}).height;
+        const tc=await page.getTextContent();
+        const part=Core.extractRefPositions(tc.items,H,refs);
+        for(const k in part) if(!positions[k]) positions[k]=part[k];
+      }
+      await renderStage(); renderList();
+      const hit=Object.keys(positions).filter(r=>refMap[r]&&refMap[r]!=='').length;
+      $('#status').innerHTML='<b>完成</b> · '+bom.rows.length+' 条物料 · 原理图定位 '+hit+' 个器件';
+      $('#csvBtn').disabled=false;
+    }catch(e){
+      $('#status').textContent='出错：'+e.message;
+      $('#stage').innerHTML='<div class="empty" style="color:#e0a458">'+esc(e.message)+'</div>';
+    }finally{$('#runBtn').disabled=false;}
+  }
+
+  async function renderStage(){
+    const page=await pdfDoc.getPage(1);
+    const base=page.getViewport({scale:2});
+    const canvas=document.createElement('canvas');
+    canvas.width=base.width;canvas.height=base.height;
+    const ctx=canvas.getContext('2d');
+    await page.render({canvasContext:ctx,viewport:base,background:'#ffffff'}).promise;
+    const stage=document.createElement('div');stage.className='stage';stage.style.width='100%';
+    stage.appendChild(canvas);
+    const layer=document.createElement('div');layer.className='hotspots';
+    const pw=base.width/2,ph=base.height/2;
+    for(const ref in positions){
+      const code=(refMap[ref]||'').trim(); if(!code) continue;
+      const p=positions[ref];
+      const hot=document.createElement('div');
+      hot.className='hot';hot.textContent=ref;hot.dataset.code=code;
+      hot.style.left=(p.x/pw*100)+'%';
+      hot.style.top=(p.y/ph*100)+'%';
+      hot.addEventListener('click',()=>doCopy(code,hot));
+      layer.appendChild(hot);
+    }
+    stage.appendChild(layer);
+    $('#stage').innerHTML='';$('#stage').appendChild(stage);
+    applyZoom();
+  }
+
+  function renderList(){
+    const hdr=bom.hdr;
+    let html='<table><thead><tr><th style="width:34px">序</th>';
+    hdr.forEach(h=>html+='<th>'+esc(String(h))+'</th>');
+    html+='</tr></thead><tbody>';
+    bom.rows.forEach((r,i)=>{
+      html+='<tr><td class="seq">'+(i+1)+'</td>';
+      hdr.forEach(h=>{
+        const v=r[h]==null?'':String(r[h]);
+        if(h===bom.codeCol){
+          html+= v?'<td><span class="chip" data-code="'+esc(v)+'">'+esc(v)+' ⧉</span></td>':'<td>—</td>';
+        }else if(h===bom.refCol){
+          html+='<td class="ref">'+esc(v)+'</td>';
+        }else{
+          html+='<td>'+esc(v)+'</td>';
+        }
+      });
+      html+='</tr>';
+    });
+    html+='</tbody></table>';
+    $('#list').innerHTML=html;
+    $('#list').querySelectorAll('.chip').forEach(c=>c.addEventListener('click',()=>doCopy(c.dataset.code,c)));
+  }
+
+  async function doCopy(text,el){
+    if(!text)return;
+    try{
+      if(navigator.clipboard&&window.isSecureContext) await navigator.clipboard.writeText(text);
+      else{const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';
+        document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);}
+      toast('已复制商品编号 '+text);
+      if(el){el.classList.add('copied');setTimeout(()=>el.classList.remove('copied'),700);}
+    }catch(e){toast('复制失败，请手动选择');}
+  }
+  let tt;
+  function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),1600);}
+  function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+  function applyZoom(){const v=+$('#zoom').value;const st=$('#stage .stage');if(st)st.style.width=v+'%';$('#zoomVal').textContent=v+'%';}
+  $('#zoom').addEventListener('input',applyZoom);
+  $('#runBtn').addEventListener('click',load);
+
+  $('#csvBtn').addEventListener('click',()=>{
+    if(!bom)return;
+    const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+    const lines=[bom.hdr.map(q).join(',')];
+    bom.rows.forEach(r=>lines.push(bom.hdr.map(h=>q(r[h])).join(',')));
+    const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='物料清单_原顺序.csv';a.click();URL.revokeObjectURL(a.href);
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+THIRD-PARTY NOTICES / 第三方依赖声明
+
+本项目包含以下第三方开源库，其版权与许可归各自作者所有：
+
+1. PDF.js — https://github.com/mozilla/pdf.js
+   Files: lib/pdf.min.js, lib/pdf.worker.min.js
+   Version: 3.11.174
+   License: Apache License 2.0
+   Copyright (c) Mozilla Foundation and PDF.js contributors
+
+2. SheetJS (xlsx) — https://sheetjs.com/
+   Files: lib/xlsx.full.min.js
+   Version: 0.18.5
+   License: Apache License 2.0
+   Copyright (c) SheetJS LLC
+
+Apache License 2.0 全文：
+https://www.apache.org/licenses/LICENSE-2.0
+
+示例原理图与物料清单（examples/ 目录）仅用于功能演示，
+版权归原始作者所有，不在本项目 MIT 授权范围内。

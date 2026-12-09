@@ -1,0 +1,19 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+
+# Logs & temp
+*.log
+*.tmp
+.tmp_pdf/
+
+# Node (仅开发期可能用到)
+node_modules/
+package-lock.json
+
+# 用户自己的考试/练习原件（如需提交示例请放 examples/）
+*.xlsx.bak
+~$*
