@@ -33,7 +33,7 @@
    * @param pageHeight 页面高度 pt
    * @param refs 位号白名单 Set
    */
-  function extractRefPositions(items, pageHeight, refs) {
+  function extractRefPositions(items, pageHeight, refs, exclude) {
     const found = {};
     for (const it of items) {
       if (!it.str) continue;
@@ -42,6 +42,8 @@
       const yBottom = it.transform[5];
       const h = it.height || 5;
       const yTop = pageHeight - yBottom - h;
+      // 排除右下信息栏：特征词若与位号同名（如 P1），会污染定位
+      if (exclude && x0 >= exclude.x0 && yTop >= exclude.y0) continue;
       const width = it.width || (raw.length * h * 0.6);
 
       // 按空白/tab 切成 token，逐 token 按字符占比估算 x
@@ -159,5 +161,59 @@
     return { header, rows, unmatched };
   }
 
-  return { collectRefs, extractRefPositions, sortRefs, expandBom, buildTable, natCompare, REF_RE };
+  /**
+   * 识别原理图右下信息栏区域，返回 { x0, y0 }（左上坐标，pt）。
+   * 用信息栏特征词（SCH / V1.0 / A4 / EDA / TITLE / REV / SHEET / 日期 等）作锚点，
+   * 取其中最靠左上的那个作为排除区左上边界；找不到特征词时用右下角比例兜底。
+   * @returns { x0, y0 } | null
+   */
+  function detectTitleBlock(items, pageWidth, pageHeight) {
+    const MARKS = /^(SCH|SCHEMATIC|REV|REVISION|TITLE|SHEET|SIZE|DRAW|DATE|A[0-5]|V\d+(\.\d+)?|EDA|PAGE|版本|日期|图号|比例|制图|设计)$/i;
+    let minX = Infinity, minY = Infinity, found = 0;
+    for (const it of items) {
+      if (!it.str) continue;
+      const s = it.str.trim();
+      if (!MARKS.test(s)) continue;
+      // 只看右下象限的特征词，避免正文里的 "A4"/"DATE" 干扰
+      const x = it.transform[4];
+      const yTop = pageHeight - it.transform[5] - (it.height || 5);
+      if (x < pageWidth * 0.4 || yTop < pageHeight * 0.6) continue;
+      found++;
+      if (x < minX) minX = x;
+      if (yTop < minY) minY = yTop;
+    }
+    if (found >= 2) {
+      // 稍微向外扩一点，覆盖信息栏边框内的相邻文本
+      return { x0: minX - 14, y0: minY - 10 };
+    }
+    // 兜底：右下角 30% 宽 × 32% 高区域
+    return { x0: pageWidth * 0.70, y0: pageHeight * 0.68 };
+  }
+
+  /**
+   * 按商品编号分组，供"相同编号"提示使用。
+   * 返回 [{ code, refs:[位号...], std:最小位号, count }]，仅保留编号非空的组。
+   * @param rows 物料清单原始行
+   * @param refCol 位号列名
+   * @param codeCol 商品编号列名
+   */
+  function groupByCode(rows, refCol, codeCol) {
+    const by = {};
+    for (const row of rows) {
+      const code = String(row[codeCol] == null ? '' : row[codeCol]).trim();
+      if (!code) continue;
+      const refs = String(row[refCol] == null ? '' : row[refCol])
+        .split(/[,，;；\s]+/).map(s => s.trim().toUpperCase()).filter(Boolean);
+      if (!refs.length) continue;
+      if (!by[code]) by[code] = new Set();
+      refs.forEach(r => by[code].add(r));
+    }
+    return Object.keys(by).map(code => {
+      const refs = Array.from(by[code]).sort(natCompare);
+      return { code, refs, std: refs[0], count: refs.length };
+    }).sort((a, b) => natCompare(a.std, b.std));
+  }
+
+  return { collectRefs, extractRefPositions, sortRefs, expandBom, buildTable,
+           natCompare, REF_RE, detectTitleBlock, groupByCode };
 });
