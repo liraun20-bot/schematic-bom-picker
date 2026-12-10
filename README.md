@@ -60,8 +60,10 @@ Excel 需包含以下两列（表头名称）：
 ## 核心原理
 
 1. 用 PDF.js 提取原理图每页的**带坐标文本项**，`core.js` 中的 `extractRefPositions()` 以物料清单位号为白名单匹配坐标；对 `C3 C4 C5` 这类合并文本块按字符占比估算各 token 的 x 坐标。
-2. PDF 渲染到 canvas，把位号坐标按比例换算成 CSS 像素，在 `.hotspots` 层叠加热点，热点 `data-code` 绑定商品编号。
-3. 点击热点调用 `navigator.clipboard.writeText()` 复制，并给出视觉反馈。
+2. **自动排除右下信息栏**：`detectTitleBlock()` 用 SCH / V1.0 / A4 / EDA 等特征词定位标题栏区域并在匹配时排除，避免信息栏中的 `P1`、`A4` 等文字被误认成器件（例如信息栏 `P1` 曾被优先命中，现可正确落到原理图上的真实 P1）。无特征词时用右下角比例兜底。
+3. **相同编号提示**：`groupByCode()` 按商品编号分组，以**位号最小者为标准位号**。图上同编号器件用 `◆` 橙色标记，悬停显示「同编号 N 个器件 · 标准位号 XXX」；清单中每件器件标注所属标准位号与组大小。
+4. PDF 渲染到 canvas，把位号坐标按比例换算成 CSS 像素，在 `.hotspots` 层叠加热点，热点 `data-code` 绑定商品编号。
+5. 点击热点调用 `navigator.clipboard.writeText()` 复制，并给出视觉反馈。
 
 `core.js` 同时导出了排序相关纯函数（`collectRefs` / `sortRefs` / `expandBom` / `buildTable`），可用于生成「从上到下、从左到右」的器件排序表。
 
