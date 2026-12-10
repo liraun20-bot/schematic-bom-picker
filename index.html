@@ -62,6 +62,8 @@
   .hot:hover{transform:translate(-50%,-50%) scale(1.4);background:var(--ok);
     color:#081a12;border-color:var(--ok);z-index:5}
   .hot.copied{background:var(--ok);color:#081a12;transform:translate(-50%,-50%) scale(1.6)}
+  .hot.group{background:#b9843f;border-color:#e8b563}
+  .hot.group::before{content:'◆';font-size:7px;margin-right:2px;color:#fff2d4}
   .hot::after{content:attr(data-code);position:absolute;left:50%;bottom:110%;transform:translateX(-50%);
     background:#0b0e12;color:var(--gold);font-size:9px;padding:2px 5px;border-radius:3px;
     white-space:nowrap;opacity:0;pointer-events:none;transition:.12s;border:1px solid var(--gold-dim)}
@@ -79,6 +81,12 @@
     color:var(--gold);padding:3px 8px;border-radius:5px;cursor:pointer;font-weight:600;user-select:none;transition:.12s}
   .chip:hover{background:var(--gold);color:#1a1408}
   .chip.copied{background:var(--ok);color:#081a12;border-color:var(--ok)}
+  .tag{display:inline-block;font-size:10px;padding:1px 5px;margin-left:5px;border-radius:3px;
+    background:#3d2f18;color:#e8b563;border:1px solid var(--gold-dim);cursor:help;white-space:nowrap}
+  .tag.muted{background:#222a35;color:#8b98a8;border-color:#2a3441}
+  .hint-bar{padding:8px 14px;background:#1a1710;border-bottom:1px solid var(--gold-dim);
+    color:#c9a25c;font-size:11.5px}
+  .hint-bar b{color:#e8b563}
   .empty{padding:46px;text-align:center;color:var(--muted)}
   footer{margin-top:16px;color:#5c6878;font-size:11px;text-align:center}
   #toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(20px);
@@ -90,7 +98,7 @@
 <body>
 <header>
   <h1>原理图<span>交互器件表</span></h1>
-  <p>导入原理图 PDF 与物料清单 Excel：原理图嵌入程序，点击图上器件或清单编号即复制其商品编号。清单按原物料顺序显示。</p>
+  <p>导入原理图 PDF 与物料清单 Excel：原理图嵌入程序，点击图上器件或清单编号即复制其商品编号。同编号器件已提示，以位号最小者为标准；自动排除原理图右下信息栏。清单按原物料顺序显示。</p>
 </header>
 <div class="wrap">
 
@@ -127,7 +135,7 @@
       </div></div>
     </div>
     <div class="card">
-      <div class="hd"><span>物料清单（原顺序）</span><span class="note">点击商品编号复制</span></div>
+      <div class="hd"><span>物料清单（原顺序）</span><span class="note">◆ 标记 = 同编号器件组 · 点击编号复制</span></div>
       <div class="list-wrap" id="list"><div class="empty">等待载入</div></div>
     </div>
   </div>
@@ -146,7 +154,7 @@
   if(!isFile) pdfjsLib.GlobalWorkerOptions.workerSrc='lib/pdf.worker.min.js';
   const $=s=>document.querySelector(s);
   let pdfBytes=null,xlsxBuf=null,pdfDoc=null;
-  let bom=null,refMap={},positions={};
+  let bom=null,refMap={},positions={},codeGroups={};
 
   function bindDrop(dropSel,inputSel,onFile,nameSel){
     const drop=$(dropSel),input=$(inputSel);
@@ -185,17 +193,22 @@
     try{
       bom=readBom(xlsxBuf); refMap=bom.map;
       pdfDoc=await pdfjsLib.getDocument({data:pdfBytes,useSystemFonts:true,disableWorker:true}).promise;
+      // 相同商品编号分组（以位号最小者为标准）
+      codeGroups={};
+      Core.groupByCode(bom.rows,bom.refCol,bom.codeCol).forEach(g=>{codeGroups[g.code]=g});
       const refs=new Set(Object.keys(refMap)); positions={};
       for(let p=1;p<=pdfDoc.numPages;p++){
         const page=await pdfDoc.getPage(p);
-        const H=page.getViewport({scale:1}).height;
+        const vp=page.getViewport({scale:1});
         const tc=await page.getTextContent();
-        const part=Core.extractRefPositions(tc.items,H,refs);
+        const ex=Core.detectTitleBlock(tc.items,vp.width,vp.height);
+        const part=Core.extractRefPositions(tc.items,vp.height,refs,ex);
         for(const k in part) if(!positions[k]) positions[k]=part[k];
       }
       await renderStage(); renderList();
       const hit=Object.keys(positions).filter(r=>refMap[r]&&refMap[r]!=='').length;
-      $('#status').innerHTML='<b>完成</b> · '+bom.rows.length+' 条物料 · 原理图定位 '+hit+' 个器件';
+      const multi=Object.values(codeGroups).filter(g=>g.count>1).length;
+      $('#status').innerHTML='<b>完成</b> · '+bom.rows.length+' 条物料 · 原理图定位 '+hit+' 个器件 · '+multi+' 组同编号';
       $('#csvBtn').disabled=false;
     }catch(e){
       $('#status').textContent='出错：'+e.message;
@@ -217,10 +230,15 @@
     for(const ref in positions){
       const code=(refMap[ref]||'').trim(); if(!code) continue;
       const p=positions[ref];
+      const g=codeGroups[code];
+      const multi=g&&g.count>1;
       const hot=document.createElement('div');
-      hot.className='hot';hot.textContent=ref;hot.dataset.code=code;
+      hot.className='hot'+(multi?' group':'');
+      hot.textContent=ref;
+      hot.dataset.code=multi?(g.std+' · '+code):code;   // 悬停提示：同编号显示标准位号
       hot.style.left=(p.x/pw*100)+'%';
       hot.style.top=(p.y/ph*100)+'%';
+      hot.title=multi?('同编号 '+g.count+' 个器件 · 标准位号 '+g.std+' · 点击复制 '+code):('复制 '+code);
       hot.addEventListener('click',()=>doCopy(code,hot));
       layer.appendChild(hot);
     }
@@ -231,17 +249,33 @@
 
   function renderList(){
     const hdr=bom.hdr;
-    let html='<table><thead><tr><th style="width:34px">序</th>';
+    const multi=Object.values(codeGroups).filter(g=>g.count>1);
+    let html='';
+    if(multi.length){
+      html+='<div class="hint-bar">◆ 相同编号 '+multi.length+' 组 · <b>以位号最小者为标准</b>（点击编号复制）</div>';
+    }
+    html+='<table><thead><tr><th style="width:34px">序</th>';
     hdr.forEach(h=>html+='<th>'+esc(String(h))+'</th>');
     html+='</tr></thead><tbody>';
     bom.rows.forEach((r,i)=>{
+      const code=String(r[bom.codeCol]==null?'':r[bom.codeCol]).trim();
+      const g=codeGroups[code];
+      const refs=String(r[bom.refCol]==null?'':r[bom.refCol]).split(/[,，;；\s]+/).map(s=>s.trim().toUpperCase()).filter(Boolean);
+      const std=g&&g.count>1?g.std:'';
       html+='<tr><td class="seq">'+(i+1)+'</td>';
       hdr.forEach(h=>{
         const v=r[h]==null?'':String(r[h]);
         if(h===bom.codeCol){
-          html+= v?'<td><span class="chip" data-code="'+esc(v)+'">'+esc(v)+' ⧉</span></td>':'<td>—</td>';
+          let tag='';
+          if(std) tag='<span class="tag" title="同编号 '+g.count+' 个器件，标准位号 '+std+'">◆ 标准 '+std+' ×'+g.count+'</span>';
+          html+= v?'<td><span class="chip" data-code="'+esc(v)+'">'+esc(v)+' ⧉</span>'+tag+'</td>':'<td>—</td>';
         }else if(h===bom.refCol){
-          html+='<td class="ref">'+esc(v)+'</td>';
+          let refHtml='';
+          refs.forEach(ref=>{
+            const isStd=std&&ref===std;
+            refHtml+='<span'+(isStd?' class="tag" title="该编号的标准位号"':' class="tag muted"')+'>'+esc(ref)+'</span>';
+          });
+          html+='<td class="ref">'+refHtml+'</td>';
         }else{
           html+='<td>'+esc(v)+'</td>';
         }
